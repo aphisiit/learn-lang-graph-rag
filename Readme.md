@@ -2,6 +2,14 @@
 
 This project is a hands-on LangGraph learning repo. It contains small Python examples that build from basic graph concepts into memory, human-in-the-loop workflows, tool calling, and multi-agent systems. The later examples show practical patterns such as reducers, message state, summarization, checkpointing, dynamic parallelism, subgraphs, and routing work across multiple agents.
 
+## Quick Start
+
+`quick_start.py` is a self-contained introductory example. It builds a minimal LangGraph agent backed by Claude that can add, multiply, and divide numbers using tool calls. Run it from the repository root:
+
+```bash
+python quick_start.py
+```
+
 ## RAG
 
 The `RAG/` folder contains the part 6 LangGraph + LlamaIndex example. It builds a retrieval-augmented agent that reads source documents from `RAG/data/`, stores a local LlamaIndex vector index in `RAG/storage/`, and exposes retrieval through a LangGraph tool.

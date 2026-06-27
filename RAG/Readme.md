@@ -17,8 +17,10 @@ Run `python visualize_embeddings.py` from the `RAG/` directory to regenerate thi
 - `main.py` - interactive LangGraph RAG agent.
 - `build_knowledge_base.py` - simple LlamaIndex smoke test that loads documents and asks one sample question.
 - `llamaindex_config.py` - shared LlamaIndex model, embedding, chunk size, and chunk overlap configuration.
+- `visualize_embeddings.py` - UMAP visualization of the persisted vector index; saves the plot to `assets/visualize.png`.
 - `data/` - source documents used by LlamaIndex.
 - `storage/` - persisted LlamaIndex index created by `main.py`.
+- `assets/` - static assets used by this README (e.g. the UMAP plot).
 
 ## Setup
 

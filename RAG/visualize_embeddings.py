@@ -11,7 +11,7 @@ from umap import UMAP
 from pathlib import Path
 
 STORAGE = Path("./storage")
-OUT = Path("../diagram/part_6_embeddings.png")
+OUT = Path("./assets/visualize.png")
 
 # ── Load vectors ──────────────────────────────────────────────
 vs = json.loads((STORAGE / "default__vector_store.json").read_text())
