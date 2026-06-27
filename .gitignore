@@ -1,0 +1,30 @@
+# Local environment files
+./*/.env
+.env
+.env.*
+!.env.example
+
+# Python cache/build output
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local databases and runtime state
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated diagrams/output
+diagram/
+
+# storage
+storage/
+*/storage/

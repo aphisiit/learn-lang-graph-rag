@@ -1,0 +1,114 @@
+# ============================================================
+# LANGGRAPH + LLAMAINDEX RAG AGENT — COMPLETE TEMPLATE
+# Extends: Part 1 (core structure)
+# ============================================================
+
+# ── MODULE 1: IMPORTS & CONFIGURATION ───────────────────────
+import os
+from dotenv import load_dotenv
+from typing import Literal
+# LangChain / LangGraph imports (the orchestration layer)
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage
+from langchain_core.tools import tool
+from langgraph.graph import StateGraph, MessagesState, START, END
+from langgraph.prebuilt import ToolNode
+from langgraph.checkpoint.memory import MemorySaver
+# LlamaIndex imports (the retrieval / data layer)
+from llama_index.core import (
+    Settings, SimpleDirectoryReader, VectorStoreIndex,
+    StorageContext, load_index_from_storage
+)
+from llama_index.llms.openai import OpenAI as LlamaOpenAI
+from llama_index.embeddings.openai import OpenAIEmbedding
+
+load_dotenv()
+
+# LangGraph's chat model - used by the agent's reasoning
+llm = ChatOpenAI(model="gpt-4o", temperature=0)
+# LlamaIndex's model config - used internally by the query engine
+# Note: these are SEPARATE from the LangGraph llm above. Each framework
+# manages its own model instances; they don't share state.
+Settings.llm = LlamaOpenAI(model="gpt-4o-mini", temperature=0.1)
+Settings.embed_model = OpenAIEmbedding(model="text-embedding-3-large")
+Settings.chunk_size = 512
+
+# ── MODULE 2: STATE ──────────────────────────────────────────
+class State(MessagesState):
+    pass  # messages field inherited; extend if your agent needs more
+
+# ── MODULE 3: TOOLS (RAG-backed) ─────────────────────────────
+# Build or load the LlamaIndex knowledge base ONCE, at startup
+PERSIST_DIR = "./storage"
+if os.path.exists(PERSIST_DIR):
+    # Reload existing index - no re-embedding, fast startup
+    storage_context = StorageContext.from_defaults(persist_dir=PERSIST_DIR)
+    index = load_index_from_storage(storage_context)
+else:
+    # First run - build the index and persist it
+    documents = SimpleDirectoryReader("./data").load_data()
+    index = VectorStoreIndex.from_documents(documents, show_progress=True)
+    index.storage_context.persist(persist_dir=PERSIST_DIR)
+query_engine = index.as_query_engine(similarity_top_k=3)
+
+@tool
+def search_knowledge_base(query: str) -> str:
+    """Search internal company documents for policies, product specs, 
+    procedures, and other domain-specific information. Use this for any 
+    question that requires knowledge specific to this organization rather 
+    than general world knowledge."""
+    response = query_engine.query(query)
+    return str(response)
+
+tools = [search_knowledge_base]
+llm_with_tools = llm.bind_tools(tools)
+tool_node = ToolNode(tools)
+
+# ── MODULE 4: NODES ──────────────────────────────────────────
+def agent_node(state: State) -> dict:
+    """The reasoning node. Decides whether to answer directly or 
+    search the knowledge base first."""
+    system_prompt = SystemMessage(content=(
+        "You are a helpful assistant with access to an internal knowledge base. "
+        "Use the search_knowledge_base tool when the user asks about company-specific "
+        "information. For general questions, answer directly."
+    ))
+    messages = [system_prompt] + state["messages"]
+    response = llm_with_tools.invoke(messages)
+    return {"messages": [response]}
+
+# ── MODULE 5: ROUTING ────────────────────────────────────────
+def should_continue(state: State) -> Literal["tools", "__end__"]:
+    last_message = state["messages"][-1]
+    if hasattr(last_message, "tool_calls") and last_message.tool_calls:
+        return "tools"
+    return "__end__"
+
+# ── MODULE 6: GRAPH ASSEMBLY ─────────────────────────────────
+graph_builder = StateGraph(State)
+graph_builder.add_node("agent", agent_node)
+graph_builder.add_node("tools", tool_node)
+graph_builder.add_edge(START, "agent")
+graph_builder.add_conditional_edges(
+    "agent", should_continue,
+    {"tools": "tools", "__end__": END}
+)
+graph_builder.add_edge("tools", "agent")
+graph = graph_builder.compile(checkpointer=MemorySaver())
+
+# ── MODULE 7: ENTRYPOINT ──────────────────────────────────────
+if __name__ == "__main__":
+    config = {"configurable": {"thread_id": "session-001"}}
+    
+    print("RAG agent ready. Ask about your documents, or anything else.\n")
+    
+    while True:
+        user_text = input("You: ").strip()
+        if not user_text or user_text.lower() == "exit":
+            break
+        
+        response = graph.invoke(
+            {"messages": [HumanMessage(content=user_text)]},
+            config=config
+        )
+        print(f"Agent: {response['messages'][-1].content}\n")

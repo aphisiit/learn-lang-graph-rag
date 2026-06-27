@@ -1,0 +1,25 @@
+# LangChain / LangGraph core
+langchain==1.3.11
+langchain-core==1.4.8
+langgraph==1.2.6
+langgraph-checkpoint-sqlite==3.1.0
+
+# LLM provider integrations
+langchain-openai==1.3.3
+langchain-anthropic==1.4.7
+
+# Environment and notebook/graph display helpers
+python-dotenv==1.2.2
+ipython==9.14.1
+grandalf==0.8
+
+# Data validation / typing used by examples
+pydantic==2.13.3
+typing-extensions==4.15.0
+
+# LlamaIndex RAG examples
+llama-index-core==0.14.23
+llama-index-llms-openai==0.7.9
+llama-index-embeddings-openai==0.6.0
+llama-index-readers-file==0.6.0
+pypdf==6.14.2
