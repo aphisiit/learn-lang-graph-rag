@@ -17,12 +17,14 @@ from langgraph.checkpoint.memory import MemorySaver
 # LlamaIndex imports (the retrieval / data layer)
 from llama_index.core import (
     Settings, SimpleDirectoryReader, VectorStoreIndex,
-    StorageContext, load_index_from_storage
+    StorageContext
 )
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import BaseNode
 from llama_index.llms.openai import OpenAI as LlamaOpenAI
 from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.vector_stores.milvus import MilvusVectorStore
+from pymilvus import MilvusClient
 
 load_dotenv()
 
@@ -52,13 +54,25 @@ def _is_boilerplate(node: BaseNode) -> bool:
     return len(cleaned) < 80
 
 # Build or load the LlamaIndex knowledge base ONCE, at startup
-PERSIST_DIR = "./storage"
-if os.path.exists(PERSIST_DIR):
-    # Reload existing index - no re-embedding, fast startup
-    storage_context = StorageContext.from_defaults(persist_dir=PERSIST_DIR)
-    index = load_index_from_storage(storage_context)
+# Milvus Lite (default): no server needed, data stored in ./milvus.db
+# Milvus server: set MILVUS_URI=http://localhost:19530 and run docker compose up -d
+MILVUS_URI = os.getenv("MILVUS_URI", "./milvus.db")
+COLLECTION_NAME = "knowledge_base"
+EMBEDDING_DIM = 3072  # text-embedding-3-large
+
+_mc = MilvusClient(uri=MILVUS_URI)
+vector_store = MilvusVectorStore(uri=MILVUS_URI, collection_name=COLLECTION_NAME, dim=EMBEDDING_DIM)
+storage_context = StorageContext.from_defaults(vector_store=vector_store)
+
+has_data = (
+    _mc.has_collection(COLLECTION_NAME) and
+    _mc.describe_collection(COLLECTION_NAME).get("num_entities", 0) > 0
+)
+if has_data:
+    # Collection already populated — load without re-embedding
+    index = VectorStoreIndex.from_vector_store(vector_store)
 else:
-    # First run - chunk explicitly, filter boilerplate, then embed
+    # First run — chunk, filter boilerplate, embed, and store in Milvus
     documents = SimpleDirectoryReader("./data").load_data()
     splitter = SentenceSplitter(
         chunk_size=Settings.chunk_size,
@@ -66,8 +80,7 @@ else:
     )
     all_nodes = splitter.get_nodes_from_documents(documents, show_progress=True)
     nodes = [n for n in all_nodes if not _is_boilerplate(n)]
-    index = VectorStoreIndex(nodes, show_progress=True)
-    index.storage_context.persist(persist_dir=PERSIST_DIR)
+    index = VectorStoreIndex(nodes, storage_context=storage_context, show_progress=True)
 query_engine = index.as_query_engine(similarity_top_k=3)
 
 @tool

@@ -1,31 +1,38 @@
 """
-UMAP visualization of the LlamaIndex vector store.
-Reads storage JSON directly — no API calls needed.
+UMAP visualization of the Milvus vector store.
+Reads vectors directly from Milvus — no API calls needed.
 Run from the RAG/ directory: python visualize_embeddings.py
 """
-import json
+import os
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from umap import UMAP
 from pathlib import Path
+from dotenv import load_dotenv
+from pymilvus import MilvusClient
 
-STORAGE = Path("./storage")
+load_dotenv()
+
+MILVUS_URI = os.getenv("MILVUS_URI", "./milvus.db")
+COLLECTION_NAME = "knowledge_base"
 OUT = Path("./assets/visualize.png")
 
-# ── Load vectors ──────────────────────────────────────────────
-vs = json.loads((STORAGE / "default__vector_store.json").read_text())
-ds = json.loads((STORAGE / "docstore.json").read_text())
+# ── Load vectors from Milvus ──────────────────────────────────
+mc = MilvusClient(uri=MILVUS_URI)
+mc.load_collection(COLLECTION_NAME)
 
-embedding_dict = vs["embedding_dict"]
-node_data = ds["docstore/data"]
+results = mc.query(
+    collection_name=COLLECTION_NAME,
+    filter='id like "%"',
+    output_fields=["id", "text", "metadata", "embedding"],
+    limit=10_000,
+)
 
-# Align by shared node IDs (vector store may have more IDs than docstore)
-ids = [nid for nid in embedding_dict if nid in node_data]
-vectors = np.array([embedding_dict[nid] for nid in ids], dtype=np.float32)
-
-texts = [node_data[nid]["__data__"].get("text", "").strip() for nid in ids]
-pages = [int(node_data[nid]["__data__"].get("metadata", {}).get("page_label", 0)) for nid in ids]
+ids = [r["id"] for r in results]
+vectors = np.array([r["embedding"] for r in results], dtype=np.float32)
+texts = [r.get("text", "").strip() for r in results]
+pages = [int(r.get("metadata", {}).get("page_label", 0)) for r in results]
 
 print(f"Chunks: {len(ids)}  |  Embedding dim: {vectors.shape[1]}")
 
