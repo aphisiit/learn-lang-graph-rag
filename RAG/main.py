@@ -19,6 +19,8 @@ from llama_index.core import (
     Settings, SimpleDirectoryReader, VectorStoreIndex,
     StorageContext, load_index_from_storage
 )
+from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.schema import BaseNode
 from llama_index.llms.openai import OpenAI as LlamaOpenAI
 from llama_index.embeddings.openai import OpenAIEmbedding
 
@@ -38,6 +40,17 @@ class State(MessagesState):
     pass  # messages field inherited; extend if your agent needs more
 
 # ── MODULE 3: TOOLS (RAG-backed) ─────────────────────────────
+_BOILERPLATE_SIGNAL = "FINANCIAL LEADERSHIP THROUGH PROFESSIONAL EXCELLENCE"
+
+def _is_boilerplate(node: BaseNode) -> bool:
+    cleaned = (
+        node.get_content()
+        .replace(_BOILERPLATE_SIGNAL, "")
+        .replace("_", "")
+        .strip()
+    )
+    return len(cleaned) < 80
+
 # Build or load the LlamaIndex knowledge base ONCE, at startup
 PERSIST_DIR = "./storage"
 if os.path.exists(PERSIST_DIR):
@@ -45,9 +58,15 @@ if os.path.exists(PERSIST_DIR):
     storage_context = StorageContext.from_defaults(persist_dir=PERSIST_DIR)
     index = load_index_from_storage(storage_context)
 else:
-    # First run - build the index and persist it
+    # First run - chunk explicitly, filter boilerplate, then embed
     documents = SimpleDirectoryReader("./data").load_data()
-    index = VectorStoreIndex.from_documents(documents, show_progress=True)
+    splitter = SentenceSplitter(
+        chunk_size=Settings.chunk_size,
+        chunk_overlap=Settings.chunk_overlap,
+    )
+    all_nodes = splitter.get_nodes_from_documents(documents, show_progress=True)
+    nodes = [n for n in all_nodes if not _is_boilerplate(n)]
+    index = VectorStoreIndex(nodes, show_progress=True)
     index.storage_context.persist(persist_dir=PERSIST_DIR)
 query_engine = index.as_query_engine(similarity_top_k=3)
 
