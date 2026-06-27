@@ -4,6 +4,14 @@ This folder contains a small retrieval-augmented generation example that combine
 
 The example reads documents from `data/`, builds or loads a persisted vector index from `storage/`, and exposes the index to a LangGraph agent through the `search_knowledge_base` tool.
 
+## Vector Embedding Visualization
+
+The plot below shows all index chunks projected from 3072 dimensions down to 2D using UMAP (cosine distance). Each dot is one chunk, coloured by page number (purple = early pages, yellow = late pages).
+
+![RAG Chunk Embeddings UMAP](assets/visualize.png)
+
+Run `python visualize_embeddings.py` from the `RAG/` directory to regenerate this plot after rebuilding the index.
+
 ## Files
 
 - `main.py` - interactive LangGraph RAG agent.
