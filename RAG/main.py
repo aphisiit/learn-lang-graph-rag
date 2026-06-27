@@ -16,13 +16,15 @@ from langgraph.prebuilt import ToolNode
 from langgraph.checkpoint.memory import MemorySaver
 # LlamaIndex imports (the retrieval / data layer)
 from llama_index.core import (
-    Settings, SimpleDirectoryReader, VectorStoreIndex,
-    StorageContext, load_index_from_storage
+    Settings, SimpleDirectoryReader, VectorStoreIndex, StorageContext
 )
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import BaseNode
 from llama_index.llms.openai import OpenAI as LlamaOpenAI
 from llama_index.embeddings.openai import OpenAIEmbedding
+# Qdrant
+from qdrant_compat import QdrantVectorStore
+from qdrant_client import QdrantClient
 
 load_dotenv()
 
@@ -52,13 +54,23 @@ def _is_boilerplate(node: BaseNode) -> bool:
     return len(cleaned) < 80
 
 # Build or load the LlamaIndex knowledge base ONCE, at startup
-PERSIST_DIR = "./storage"
-if os.path.exists(PERSIST_DIR):
-    # Reload existing index - no re-embedding, fast startup
-    storage_context = StorageContext.from_defaults(persist_dir=PERSIST_DIR)
-    index = load_index_from_storage(storage_context)
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+COLLECTION_NAME = "knowledge_base"
+
+qclient = QdrantClient(url=QDRANT_URL)
+vector_store = QdrantVectorStore(client=qclient, collection_name=COLLECTION_NAME)
+storage_context = StorageContext.from_defaults(vector_store=vector_store)
+
+# Check if collection already has data — skip re-embedding on restart
+try:
+    info = qclient.get_collection(COLLECTION_NAME)
+    has_data = info.points_count > 0
+except Exception:
+    has_data = False
+
+if has_data:
+    index = VectorStoreIndex.from_vector_store(vector_store)
 else:
-    # First run - chunk explicitly, filter boilerplate, then embed
     documents = SimpleDirectoryReader("./data").load_data()
     splitter = SentenceSplitter(
         chunk_size=Settings.chunk_size,
@@ -66,15 +78,15 @@ else:
     )
     all_nodes = splitter.get_nodes_from_documents(documents, show_progress=True)
     nodes = [n for n in all_nodes if not _is_boilerplate(n)]
-    index = VectorStoreIndex(nodes, show_progress=True)
-    index.storage_context.persist(persist_dir=PERSIST_DIR)
+    index = VectorStoreIndex(nodes, storage_context=storage_context, show_progress=True)
+
 query_engine = index.as_query_engine(similarity_top_k=3)
 
 @tool
 def search_knowledge_base(query: str) -> str:
-    """Search internal company documents for policies, product specs, 
-    procedures, and other domain-specific information. Use this for any 
-    question that requires knowledge specific to this organization rather 
+    """Search internal company documents for policies, product specs,
+    procedures, and other domain-specific information. Use this for any
+    question that requires knowledge specific to this organization rather
     than general world knowledge."""
     response = query_engine.query(query)
     return str(response)
@@ -85,7 +97,7 @@ tool_node = ToolNode(tools)
 
 # ── MODULE 4: NODES ──────────────────────────────────────────
 def agent_node(state: State) -> dict:
-    """The reasoning node. Decides whether to answer directly or 
+    """The reasoning node. Decides whether to answer directly or
     search the knowledge base first."""
     system_prompt = SystemMessage(content=(
         "You are a helpful assistant with access to an internal knowledge base. "
@@ -118,14 +130,14 @@ graph = graph_builder.compile(checkpointer=MemorySaver())
 # ── MODULE 7: ENTRYPOINT ──────────────────────────────────────
 if __name__ == "__main__":
     config = {"configurable": {"thread_id": "session-001"}}
-    
+
     print("RAG agent ready. Ask about your documents, or anything else.\n")
-    
+
     while True:
         user_text = input("You: ").strip()
         if not user_text or user_text.lower() == "exit":
             break
-        
+
         response = graph.invoke(
             {"messages": [HumanMessage(content=user_text)]},
             config=config
